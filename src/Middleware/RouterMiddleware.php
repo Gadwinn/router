@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace G\Router\Middleware;
 
-use G\Router\Exception\RouterException;
+use G\Router\Exception\{NotFoundException, RouterException};
 use G\Router\RouterInterface;
 use Psr\Http\Message\{ResponseInterface, ServerRequestInterface};
 use Psr\Http\Server\{MiddlewareInterface, RequestHandlerInterface};
@@ -18,7 +18,8 @@ class RouterMiddleware implements MiddlewareInterface
      * @param RouterInterface $router
      * @param callable(RouterException, ServerRequestInterface): ResponseInterface|null $onError
      *   Optional error handler. When provided, router exceptions (404, 405) are caught and
-     *   passed to this callback instead of bubbling up the pipeline. The callback receives
+     *   passed to this callback instead of bubbling up the pipeline, as well as a
+     *   NotFoundException thrown by the handler of the route. The callback receives
      *   the exception and the current request, and must return a ResponseInterface.
      *   When null (default), exceptions propagate normally — suitable for PSR-15 pipelines
      *   with a dedicated error-handler middleware.
@@ -49,8 +50,15 @@ class RouterMiddleware implements MiddlewareInterface
             return ($this->onError)($e, $request);
         }
 
-        $request = $request->withAttribute(self::ROUTE_ATTRIBUTE_NAME, $route);
+        try {
+            return $handler->handle($request->withAttribute(self::ROUTE_ATTRIBUTE_NAME, $route));
+        } catch (NotFoundException $e) {
+            // The target of the route has nothing to show for these parameters
+            if ($this->onError === null) {
+                throw $e;
+            }
 
-        return $handler->handle($request);
+            return ($this->onError)($e, $request);
+        }
     }
 }

@@ -333,4 +333,22 @@ final class RouterMiddlewareTest extends TestCase
         $this->assertFalse($callbackCalled);
         $this->assertSame($expectedResponse, $response);
     }
+
+    public function testANotFoundThrownByTheHandlerGoesThroughTheErrorHandler(): void
+    {
+        $this->router->get('/test', fn() => 'test');
+        $response = $this->createStub(ResponseInterface::class);
+        $thrown = new NotFoundException('no such article');
+        $handler = $this->createStub(RequestHandlerInterface::class);
+        $handler->method('handle')->willThrowException($thrown);
+
+        $middleware = new RouterMiddleware(
+            $this->router,
+            fn (RouterException $e): ResponseInterface => $e === $thrown ? $response : throw $e
+        );
+        $this->assertSame($response, $middleware->process($this->serverRequestGenerator('GET', '/test'), $handler));
+
+        $this->expectExceptionObject($thrown);
+        $this->middleware->process($this->serverRequestGenerator('GET', '/test'), $handler);
+    }
 }
