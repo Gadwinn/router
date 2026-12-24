@@ -127,4 +127,25 @@ final class AttributeLoaderTest extends TestCase
         $this->expectExceptionMessage('PrivateRouteController::hidden()');
         $this->loader->loadClass(PrivateRouteController::class);
     }
+
+    public function testLoadDirectoryTwiceDoesNotIncludeAFileTwice(): void
+    {
+        // A file of functions in the directory: PHP refuses to declare them a second time
+        $autoload = static function (string $class): void {
+            $file = self::DIRECTORY . '/' . substr($class, strlen(self::FIXTURE_NAMESPACE . '\\')) . '.php';
+            if (str_ends_with($file, 'functions.php')) {
+                include $file;
+            }
+        };
+        spl_autoload_register($autoload);
+
+        try {
+            $this->loader->loadDirectory(self::DIRECTORY, self::FIXTURE_NAMESPACE);
+            (new AttributeLoader(new Router()))->loadDirectory(self::DIRECTORY, self::FIXTURE_NAMESPACE);
+        } finally {
+            spl_autoload_unregister($autoload);
+        }
+
+        $this->assertTrue(function_exists(self::FIXTURE_NAMESPACE . '\fixture_helper'));
+    }
 }

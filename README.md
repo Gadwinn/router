@@ -57,7 +57,9 @@ try {
 }
 ```
 
-A `HEAD` request falls back to the `GET` route of the same path when no `HEAD` route is mapped (RFC 9110). `match()` returns a copy of the route carrying the parameters, so the registered routes are never altered.
+A `HEAD` request gets the route that `GET` would get, unless a `HEAD` route is mapped on the same path (RFC 9110). An unknown path is a 404 whatever the method; a known one with another method is a 405.
+
+Paths are compared once decoded: `/caf%C3%A9` and `/%61dmin` are `/café` and `/admin`, and routes may be written in either form. The value of a parameter always satisfies its pattern after decoding: an encoded slash (`%2F`) is only accepted by a pattern that accepts slashes. A path holding a `.` or `..` segment (encoded or not) or a NUL byte is a 404, so `{path:**}` never receives `../`. `match()` returns a copy of the route carrying the parameters, so the registered routes are never altered.
 
 ---
 
@@ -99,7 +101,7 @@ $router->get('/users/{id:i}/profile', [UserController::class, 'profile'], ['name
 $url = $router->url('user.profile', ['id' => '42']); // '/users/42/profile'
 ```
 
-Each value must match the pattern of its parameter and is URL-encoded (`'a b'` → `a%20b`); slashes are kept for a trailing parameter (`{rest:**}`). Parameters that are not part of the path are appended as a query string (`url('user.profile', ['id' => '42', 'tab' => 'posts'])` → `/users/42/profile?tab=posts`). A `RouterException` is thrown when the route name is unknown or when a path parameter is missing or does not match its pattern. When several routes share a name, the first one mapped is used.
+Each value must match the pattern of its parameter and is URL-encoded (`'a b'` → `a%20b`); slashes are kept for a trailing parameter (`{rest:**}`). Parameters that are not part of the path are appended as a query string (`url('user.profile', ['id' => '42', 'tab' => 'posts'])` → `/users/42/profile?tab=posts`). A `RouterException` is thrown when the route name is unknown, when a path parameter is missing or does not match its pattern, or when the result would leave the site (`//evil.example`) or go up a directory (`..`). When several routes share a name, the first one mapped is used.
 
 ---
 
