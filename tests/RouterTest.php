@@ -722,4 +722,11 @@ final class RouterTest extends TestCase
         $this->assertSame('me', $this->router->match($this->requestGenerator('HEAD', '/users/me'))->getTarget());
         $this->assertSame('catch-all', $this->router->match($this->requestGenerator('HEAD', '/other'))->getTarget());
     }
+
+    public function testPatternSpreadOverTwoParametersIsRejected(): void
+    {
+        $this->expectException(RouterException::class);
+
+        (new Router())->map('GET', '/{a:[x}/{b:[y]}', 'target');
+    }
 }

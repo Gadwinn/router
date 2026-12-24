@@ -420,6 +420,10 @@ class Router extends AbstractRouter
             [$placeholder, $position] = $param[0];
             $pattern = $this->escapeDelimiter($this->resolvePattern($param[2][0] ?? ''));
 
+            if (@preg_match('#' . $pattern . '#', '') === false) {
+                throw new RouterException('Path (' . $path . ') not valid: malformed pattern');
+            }
+
             $regex .= $this->quoteLiteral(substr($path, $offset, $position - $offset), $path)
                 . '(?P<' . $param[1][0] . '>' . $pattern . ')';
             $offset = $position + strlen($placeholder);
