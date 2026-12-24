@@ -341,14 +341,18 @@ final class RouterMiddlewareTest extends TestCase
         $thrown = new NotFoundException('no such article');
         $handler = $this->createStub(RequestHandlerInterface::class);
         $handler->method('handle')->willThrowException($thrown);
+        $request = $this->createStub(ServerRequestInterface::class);
+        $request->method('getMethod')->willReturn('GET');
+        $request->method('getUri')->willReturn($this->serverRequestGenerator('GET', '/test')->getUri());
+        $request->method('withAttribute')->willReturnSelf();
 
         $middleware = new RouterMiddleware(
             $this->router,
             fn (RouterException $e): ResponseInterface => $e === $thrown ? $response : throw $e
         );
-        $this->assertSame($response, $middleware->process($this->serverRequestGenerator('GET', '/test'), $handler));
+        $this->assertSame($response, $middleware->process($request, $handler));
 
         $this->expectExceptionObject($thrown);
-        $this->middleware->process($this->serverRequestGenerator('GET', '/test'), $handler);
+        $this->middleware->process($request, $handler);
     }
 }
