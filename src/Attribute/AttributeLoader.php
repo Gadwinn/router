@@ -78,16 +78,19 @@ final class AttributeLoader
                 continue;
             }
 
-            $relative = substr($file->getPathname(), strlen($root) + 1, -strlen('.' . self::PHP_EXTENSION));
-            $classes[] = ltrim($namespace . '\\' . strtr($relative, '/' . DIRECTORY_SEPARATOR, '\\\\'), '\\');
+            $path = $file->getPathname();
+            $relative = substr($path, strlen($root) + 1, -strlen('.' . self::PHP_EXTENSION));
+            $class = ltrim($namespace . '\\' . strtr($relative, '/' . DIRECTORY_SEPARATOR, '\\\\'), '\\');
+            $classes[$path] = $class;
         }
 
-        sort($classes);
-        foreach ($classes as $class) {
-            if (!class_exists($class)) {
+        asort($classes);
+        $included = array_flip(get_included_files());
+        foreach ($classes as $path => $class) {
+            // Autoloading a file twice would redeclare the functions it may hold
+            if (!class_exists($class, !isset($included[$path]))) {
                 continue;
             }
-
             $reflection = new ReflectionClass($class);
             if (!$reflection->isAbstract()) {
                 $this->load($reflection);

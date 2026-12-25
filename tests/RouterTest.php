@@ -192,6 +192,7 @@ final class RouterTest extends TestCase
 
     public function testMatchMethodNotAllowed(): void
     {
+        $this->router->map('GET', '/', 'target');
         $this->expectException(MethodNotAllowedException::class);
         $this->router->match($this->requestGenerator('INVALID', '/'));
     }
@@ -218,15 +219,20 @@ final class RouterTest extends TestCase
         }
     }
 
-    public function testMatchMethodNotAllowedCarriesRouterAllowedMethods(): void
+    public function testUnknownMethodIsTreatedAsAnyOther(): void
     {
+        $this->router->map('POST', '/', 'target');
+
         try {
             $this->router->match($this->requestGenerator('INVALID', '/'));
             $this->fail('MethodNotAllowedException expected');
         } catch (MethodNotAllowedException $e) {
-            $this->assertNotEmpty($e->getAllowedMethods());
-            $this->assertContains('GET', $e->getAllowedMethods());
+            $this->assertSame(['POST'], $e->getAllowedMethods());
         }
+
+        $this->expectException(NotFoundException::class);
+
+        $this->router->match($this->requestGenerator('INVALID', '/missing'));
     }
 
     public function testGroup(): void
@@ -606,5 +612,160 @@ final class RouterTest extends TestCase
         $this->router->get('/users/{id:i}', 'user', ['name' => 'user']);
 
         $this->assertSame('/shop/users/42?tab=posts', $this->router->url('user', ['id' => 42, 'tab' => 'posts']));
+    }
+
+    // -------------------------------------------------------------------------
+    // Encoded and dangerous paths
+    // -------------------------------------------------------------------------
+
+    /**
+     * @return array<string,string>|null
+     */
+    private function paramsOf(string $path): ?array
+    {
+        try {
+            return $this->router->match($this->requestGenerator('GET', $path))->getParams();
+        } catch (NotFoundException) {
+            return null;
+        }
+    }
+
+    public function testEncodingCannotBypassAPattern(): void
+    {
+        $this->router->get('/users/{name:(?!admin$)[^\/]+}', 'user');
+
+        $this->assertSame(['name' => 'ann'], $this->paramsOf('/users/ann'));
+        $this->assertSame(['name' => 'ann'], $this->paramsOf('/users/%61nn'));
+        $this->assertNull($this->paramsOf('/users/admin'));
+        $this->assertNull($this->paramsOf('/users/%61dmin'));
+        $this->assertNull($this->paramsOf('/users/a%2Fb'));
+        $this->assertNull($this->paramsOf('/users/a%2fb'));
+    }
+
+    public function testEncodedSlashIsKeptByATrailingParameter(): void
+    {
+        $this->router->get('/files/{path:**}', 'file');
+
+        $this->assertSame(['path' => 'a/b/c%2F'], $this->paramsOf('/files/a%2Fb/c%252F'));
+    }
+
+    public function testDangerousPathsMatchNothing(): void
+    {
+        $this->router->get('/files/{path:**}', 'file');
+        $paths = ['/files/..', '/files/../x', '/files/a/%2e%2e/b', '/files/..%2Fx', '/files/..%5Cx', '/files/./x', '/files/a%00.txt'];
+
+        foreach ($paths as $path) {
+            $this->assertNull($this->paramsOf($path), $path);
+        }
+
+        $this->assertSame(['path' => '..x/x../...'], $this->paramsOf('/files/..x/x../...'));
+    }
+
+    public function testUrlAndMatchAreSymmetrical(): void
+    {
+        $this->router->get('/à propos/{hour:\d+:\d+}/{word:[a-zé]+}/{rate:\d+%}', 'target', ['name' => 'all']);
+        $params = ['hour' => '10:30', 'word' => 'été', 'rate' => '50%'];
+
+        $url = $this->router->url('all', $params);
+
+        $this->assertSame('/%C3%A0%20propos/10%3A30/%C3%A9t%C3%A9/50%25', $url);
+        $this->assertSame($params, $this->paramsOf($url));
+    }
+
+    public function testAnEncodedTemplateIsTheSameAsADecodedOne(): void
+    {
+        $this->router->setBasePath('/caf%C3%A9');
+        $this->router->get('/caf%C3%A9', 'target', ['name' => 'coffee']);
+
+        $this->assertSame('/caf%C3%A9/caf%C3%A9', $this->router->url('coffee'));
+        $this->assertSame([], $this->paramsOf('/caf%C3%A9/caf%c3%a9'));
+    }
+
+    public function testUrlNeverLeavesTheSite(): void
+    {
+        $this->router->get('/{path:**}', 'target', ['name' => 'page']);
+
+        foreach (['/evil.example/x', '../secret', 'a/../../b', '..'] as $path) {
+            try {
+                $this->fail('Generated: ' . $this->router->url('page', ['path' => $path]));
+            } catch (RouterException $e) {
+                $this->assertStringContainsString('unsafe', $e->getMessage());
+            }
+        }
+    }
+
+    public function testEmptyPathIsTheRoot(): void
+    {
+        $this->router->get('', 'home', ['name' => 'home']);
+
+        $this->assertSame([], $this->paramsOf(''));
+        $this->assertSame([], $this->paramsOf('/'));
+        $this->assertSame('/', $this->router->url('home'));
+    }
+
+    public function testMalformedParameterIsRefused(): void
+    {
+        foreach (['/users/{id', '/users/{1id}', '/users/id}', '/users/{user-id}'] as $path) {
+            try {
+                $this->router->get($path, 'target');
+                $this->fail('Mapped: ' . $path);
+            } catch (RouterException $e) {
+                $this->assertStringContainsString('malformed parameter', $e->getMessage());
+            }
+        }
+    }
+
+    public function testHeadGetsTheSameRouteAsGet(): void
+    {
+        $this->router->get('/users/me', 'me');
+        $this->router->head('/{any:**}', 'catch-all');
+
+        $this->assertSame('me', $this->router->match($this->requestGenerator('HEAD', '/users/me'))->getTarget());
+        $this->assertSame('catch-all', $this->router->match($this->requestGenerator('HEAD', '/other'))->getTarget());
+    }
+
+    public function testPatternSpreadOverTwoParametersIsRejected(): void
+    {
+        $this->expectException(RouterException::class);
+
+        (new Router())->map('GET', '/{a:[x}/{b:[y]}', 'target');
+    }
+
+    public function testAHeadCatchAllDoesNotHideTheGetRoute(): void
+    {
+        $this->router->head('/{any:**}', 'head-catch-all');
+        $this->router->get('/users', 'get-target');
+
+        $match = fn (string $path): mixed => $this->router->match($this->requestGenerator('HEAD', $path))->getTarget();
+        $this->assertSame('get-target', $match('/users'));
+        $this->assertSame('head-catch-all', $match('/other'));
+    }
+
+    public function testGroupsNamedByAPatternAreParameters(): void
+    {
+        $this->router->get('/{date:(?P<year>\d{4})-(?P<month>\d\d)}', 'target');
+
+        $this->assertSame(
+            ['date' => '2026-12', 'year' => '2026', 'month' => '12'],
+            $this->router->match($this->requestGenerator('GET', '/2026-12'))->getParams()
+        );
+    }
+
+    public function testATrailingParameterAcceptsALineFeed(): void
+    {
+        $this->router->get('/{rest:**}', 'target');
+
+        $this->assertSame(
+            ['rest' => "a\nb"],
+            $this->router->match($this->requestGenerator('GET', '/a%0Ab'))->getParams()
+        );
+    }
+
+    public function testUrlRefusesADotSegmentBehindABackslash(): void
+    {
+        $this->router->get('/files/{name:**}', 'target', ['name' => 'file']);
+
+        $this->expectException(RouterException::class);
+        $this->router->url('file', ['name' => '..\\secret']);
     }
 }
