@@ -16,7 +16,7 @@ use PHPUnit\Framework\TestCase;
 final class AttributeLoaderTest extends TestCase
 {
     private const string DIRECTORY = __DIR__ . '/../Fixtures/Controller';
-    private const string NAMESPACE = 'G\Router\Tests\Fixtures\Controller';
+    private const string FIXTURE_NAMESPACE = 'G\Router\Tests\Fixtures\Controller';
 
     private Router $router;
     private AttributeLoader $loader;
@@ -87,7 +87,7 @@ final class AttributeLoaderTest extends TestCase
 
     public function testLoadDirectoryIsRecursiveAndSkipsWhatIsNotAController(): void
     {
-        $this->loader->loadDirectory(self::DIRECTORY, self::NAMESPACE);
+        $this->loader->loadDirectory(self::DIRECTORY, self::FIXTURE_NAMESPACE);
 
         $this->assertCount(7, $this->router->getRoutes());
         $this->assertSame('/admin/settings/security', $this->router->url('admin.security'));
@@ -97,7 +97,7 @@ final class AttributeLoaderTest extends TestCase
 
     public function testLoadDirectoryAcceptsNamespaceWithBackslashes(): void
     {
-        $this->loader->loadDirectory(self::DIRECTORY . '/', '\\' . self::NAMESPACE . '\\');
+        $this->loader->loadDirectory(self::DIRECTORY . '/', '\\' . self::FIXTURE_NAMESPACE . '\\');
 
         $this->assertCount(7, $this->router->getRoutes());
     }
@@ -112,7 +112,7 @@ final class AttributeLoaderTest extends TestCase
     public function testUnknownDirectory(): void
     {
         $this->expectException(RouterException::class);
-        $this->loader->loadDirectory(__DIR__ . '/missing', self::NAMESPACE);
+        $this->loader->loadDirectory(__DIR__ . '/missing', self::FIXTURE_NAMESPACE);
     }
 
     public function testUnknownClass(): void
@@ -126,5 +126,14 @@ final class AttributeLoaderTest extends TestCase
         $this->expectException(RouterException::class);
         $this->expectExceptionMessage('PrivateRouteController::hidden()');
         $this->loader->loadClass(PrivateRouteController::class);
+    }
+
+    public function testLoadDirectoryTwiceDoesNotIncludeAFileTwice(): void
+    {
+        // A file of functions in the directory: PHP refuses to declare them a second time
+        $this->loader->loadDirectory(self::DIRECTORY, self::FIXTURE_NAMESPACE);
+        (new AttributeLoader(new Router()))->loadDirectory(self::DIRECTORY, self::FIXTURE_NAMESPACE);
+
+        $this->assertTrue(function_exists(self::FIXTURE_NAMESPACE . '\fixture_helper'));
     }
 }
