@@ -59,7 +59,7 @@ try {
 
 A `HEAD` request gets the route that `GET` would get, unless a `HEAD` route is mapped on the same path (RFC 9110). An unknown path is a 404 whatever the method; a known one with another method is a 405.
 
-Paths are compared once decoded: `/caf%C3%A9` and `/%61dmin` are `/café` and `/admin`, and routes may be written in either form. The value of a parameter always satisfies its pattern after decoding: an encoded slash (`%2F`) is only accepted by a pattern that accepts slashes. A path holding a `.` or `..` segment (encoded or not) or a NUL byte is a 404, so `{path:**}` never receives `../`. `match()` returns a copy of the route carrying the parameters, so the registered routes are never altered.
+Paths are compared once decoded: `/caf%C3%A9` and `/%61dmin` are `/café` and `/admin`, and routes may be written in either form. The value of a parameter always satisfies its pattern after decoding: an encoded slash (`%2F`) is only accepted by a pattern that accepts any character there, such as `**` or `[^.]+`, not `[a-z/]+`. A path holding a `.` or `..` segment (encoded or not) or a NUL byte is a 404, so `{path:**}` never receives `../`. `match()` returns a copy of the route carrying the parameters, so the registered routes are never altered.
 
 ---
 
@@ -74,7 +74,7 @@ Parameters are declared as `{name}` or `{name:alias}` in the path. `{name}` alon
 | `h` | `[0-9a-fA-F]+` | `{token:h}` — hexadecimal |
 | `s` | `[\w\-]+` | `{slug:s}` — slug |
 | `*` | `[^\/]+` | `{any:*}` — any single segment |
-| `**` | `.+` | `{rest:**}` — trailing segments |
+| `**` | `(?s:.+)` | `{rest:**}` — trailing segments |
 
 A custom inline regex is also accepted:
 

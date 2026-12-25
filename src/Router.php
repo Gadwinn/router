@@ -62,7 +62,7 @@ class Router extends AbstractRouter
         'h' => '[0-9a-fA-F]+', // Hexadecimal
         's' => '[\w\-]+', // Slug : letters, digits, underscores or hyphens
         '*' => '[^\/]+', // Whole parameter
-        '**' => '.+', // Trailing parameters
+        '**' => '(?s:.+)', // Trailing parameters
     ];
 
     /**
@@ -182,17 +182,13 @@ class Router extends AbstractRouter
             throw new NotFoundException('Route not found', 404);
         }
 
-        $matchedRoute = null;
-        $matchedParams = [];
+        $matched = null;
+        /** @var array<string,array{RouteInterface,array<string,string>}> $headRoutes HEAD routes by path */
+        $headRoutes = [];
         /** @var array<string> $pathAllowedMethods Methods allowed for the matched path (for 405 Allow header) */
         $pathAllowedMethods = [];
 
         foreach ($this->routes as $hash => $route) {
-            // The GET route found for a HEAD request only gives way to a HEAD route of the same path
-            if ($matchedRoute !== null && $route->getPath() !== $matchedRoute->getPath()) {
-                continue;
-            }
-
             if (!preg_match('#^' . $route->getPath() . '$#D', $requestPath, $matches)) {
                 continue;
             }
@@ -201,22 +197,28 @@ class Router extends AbstractRouter
             if ($params === null) {
                 continue;
             }
+
             $routeMethod = strtoupper($route->getMethod());
             $pathAllowedMethods[] = $routeMethod;
 
-            if ($routeMethod === $requestMethod) {
-                $matchedRoute = $route;
-                $matchedParams = $params;
+            if ($requestMethod === self::METHOD_HEAD) {
+                if ($routeMethod === self::METHOD_GET) {
+                    $matched ??= [$route, $params];
+                } elseif ($routeMethod === self::METHOD_HEAD) {
+                    $headRoutes[$route->getPath()] ??= [$route, $params];
+                }
+            } elseif ($routeMethod === $requestMethod) {
+                $matched = [$route, $params];
                 break;
-            }
-
-            if ($matchedRoute === null && $requestMethod === self::METHOD_HEAD && $routeMethod === self::METHOD_GET) {
-                $matchedRoute = $route;
-                $matchedParams = $params;
             }
         }
 
-        if ($matchedRoute === null && $pathAllowedMethods !== []) {
+        // The GET route found for a HEAD request only gives way to a HEAD route of the same path
+        $matched = $matched !== null
+            ? $headRoutes[$matched[0]->getPath()] ?? $matched
+            : array_values($headRoutes)[0] ?? null;
+
+        if ($matched === null && $pathAllowedMethods !== []) {
             if (in_array(self::METHOD_GET, $pathAllowedMethods, true)) {
                 $pathAllowedMethods[] = self::METHOD_HEAD;
             }
@@ -228,12 +230,12 @@ class Router extends AbstractRouter
             );
         }
 
-        if ($matchedRoute === null) {
+        if ($matched === null) {
             throw new NotFoundException('Route not found', 404);
         }
 
         // The registered route is left untouched: each match gets its own copy.
-        return (clone $matchedRoute)->setParams($matchedParams);
+        return (clone $matched[0])->setParams($matched[1]);
     }
 
     /**
@@ -300,7 +302,7 @@ class Router extends AbstractRouter
 
         $path .= $this->encodePath(substr($template, $offset));
 
-        if (str_starts_with($path, '//') || preg_match(self::REGEX_DOT_SEGMENT, $path)) {
+        if (str_starts_with($path, '//') || preg_match(self::REGEX_DOT_SEGMENT, rawurldecode($path))) {
             throw new RouterException('Route (' . $name . '): unsafe path (' . $path . ')');
         }
 
@@ -473,11 +475,13 @@ class Router extends AbstractRouter
         $params = [];
         foreach ($this->paramPatterns[$hash] as $name => $pattern) {
             $value = strtr($matches[$name] ?? '', self::ENCODED_SLASH, '/');
-            if (!preg_match($pattern, $value)) {
+            if (!preg_match($pattern, $value, $groups)) {
                 return null;
             }
 
+            // With the groups named by the pattern itself
             $params[$name] = $value;
+            $params += array_filter($groups, is_string(...), ARRAY_FILTER_USE_KEY);
         }
 
         return $params;
@@ -512,6 +516,7 @@ class Router extends AbstractRouter
             rawurldecode($path)
         );
     }
+
     /**
      * Removes the base path from a decoded request path; an empty path is the root.
      *

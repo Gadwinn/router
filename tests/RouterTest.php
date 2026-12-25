@@ -234,6 +234,7 @@ final class RouterTest extends TestCase
 
         $this->router->match($this->requestGenerator('INVALID', '/missing'));
     }
+
     public function testGroup(): void
     {
         $this->router->group('/prefix', function (RouterInterface $router) {
@@ -728,5 +729,43 @@ final class RouterTest extends TestCase
         $this->expectException(RouterException::class);
 
         (new Router())->map('GET', '/{a:[x}/{b:[y]}', 'target');
+    }
+
+    public function testAHeadCatchAllDoesNotHideTheGetRoute(): void
+    {
+        $this->router->head('/{any:**}', 'head-catch-all');
+        $this->router->get('/users', 'get-target');
+
+        $match = fn (string $path): mixed => $this->router->match($this->requestGenerator('HEAD', $path))->getTarget();
+        $this->assertSame('get-target', $match('/users'));
+        $this->assertSame('head-catch-all', $match('/other'));
+    }
+
+    public function testGroupsNamedByAPatternAreParameters(): void
+    {
+        $this->router->get('/{date:(?P<year>\d{4})-(?P<month>\d\d)}', 'target');
+
+        $this->assertSame(
+            ['date' => '2026-12', 'year' => '2026', 'month' => '12'],
+            $this->router->match($this->requestGenerator('GET', '/2026-12'))->getParams()
+        );
+    }
+
+    public function testATrailingParameterAcceptsALineFeed(): void
+    {
+        $this->router->get('/{rest:**}', 'target');
+
+        $this->assertSame(
+            ['rest' => "a\nb"],
+            $this->router->match($this->requestGenerator('GET', '/a%0Ab'))->getParams()
+        );
+    }
+
+    public function testUrlRefusesADotSegmentBehindABackslash(): void
+    {
+        $this->router->get('/files/{name:**}', 'target', ['name' => 'file']);
+
+        $this->expectException(RouterException::class);
+        $this->router->url('file', ['name' => '..\\secret']);
     }
 }
